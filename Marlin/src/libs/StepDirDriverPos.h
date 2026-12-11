@@ -1,6 +1,8 @@
 ﻿
 
-#define AXIS_NUM 8
+// РАСК: 9 моторов — 0..3 лифты, 4..7 аутригеры, 8 ось X (внешний драйвер)
+#define AXIS_NUM 9
+#define BRAKE_NUM 4
 #define SERVO_NUM 3
 // Пин -1 = не подключён: к нему не обращаемся
 #define PIN_OK(p) ((int)(p) >= 0)
@@ -72,6 +74,54 @@ class StepDirDriverPos {
     void sleep_string(byte motors_tens[5]);
 
     void  tool_recognise();
+
+    //---------------- РАСК: концевики MIN/MAX/HOME, тормоза, группы ----------------
+    // Концевик в направлении движения dir (+1/-1) сработал (с антидребезгом)
+    bool  end_hit_dir(byte num, int dir);
+    void  read_endstops(byte num);
+    // Тормоза: b = 0..3. released = true — тормоз отпущен
+    void  brake_write(byte b, bool released);
+    void  brake_handler();
+    bool  brake_prepare(byte num);       // перед движением: отпустить тормоз оси; true — тормоз только что отпущен
+    int   brake_of_axis(byte num);       // номер тормоза оси или -1
+    void  brake_engage_all();
+    void  brake_apply_level();           // переписать выходы после смены уровня
+    void  late_init_pins();              // в конце setup(): заново выставить режимы пинов моторов, концевиков, тормозов
+    // Группы: mask — биты моторов (лифты 0x0F, аутригеры 0xF0, X 0x100)
+    void  group_move(uint16_t mask, float val, bool absolute, bool in_steps);
+    void  group_home(uint16_t mask);
+    void  group_stop(uint16_t mask);
+    void  group_vel(uint16_t mask, float vel);
+    void  group_acs(uint16_t mask, float acs);
+    void  group_handler();
+
+    volatile int  _end_min_val[AXIS_NUM]{};   // состояние концевиков (1 — сработал, после инверсии E, без антидребезга) — для экрана
+    volatile int  _end_max_val[AXIS_NUM]{};
+    volatile int  _end_home_val[AXIS_NUM]{};
+    volatile bool _hit_neg[AXIS_NUM]{};       // сработал концевик со стороны «-» (с антидребезгом)
+    volatile bool _hit_pos[AXIS_NUM]{};       // сработал концевик со стороны «+»
+    volatile int  limit_hit[AXIS_NUM]{};      // ось остановлена концевиком (сбрасывается при новом движении)
+    int   end_swap[AXIS_NUM]{};               // M587 I<n> G1 — поменять местами MIN и MAX
+    volatile int end_debounce_ms = 20;        // M592 B<мс>
+
+    int   brake_pins[BRAKE_NUM]{};
+    int   brake_axis[BRAKE_NUM]{0, 1, 2, 3};  // M592 I<тормоз> X<мотор>
+    volatile bool _brake_released[BRAKE_NUM]{};
+    volatile uint32_t _brake_t[BRAKE_NUM]{};       // когда тормоз отпущен
+    volatile uint32_t _brake_idle_t[BRAKE_NUM]{};  // когда ось последний раз двигалась
+    volatile bool _brake_hold[AXIS_NUM]{};    // ось ждёт, пока отпустится тормоз (ISR не шагает)
+    volatile int brake_release_level = 1;     // M592 L — уровень выхода, при котором тормоз ОТПУЩЕН
+    volatile int brake_auto = 1;              // M592 A — 1: тормоз сам отпускается перед движением и зажимается после
+    volatile int brake_on_delay_ms = 200;     // M592 D — пауза после отпускания до начала движения
+    volatile int brake_off_delay_ms = 300;    // M592 T — пауза после остановки до зажатия
+    volatile int brake_refused[AXIS_NUM]{};   // ручной режим: движение отклонено, т.к. тормоз зажат
+
+    volatile uint16_t group_mask = 0;         // моторы, запущенные последней групповой командой
+    volatile uint16_t group_hold_mask = 0;    // моторы группы, ждущие общего старта
+    volatile uint32_t group_hold_t = 0;
+    volatile uint32_t group_hold_need_ms = 0;
+    volatile int group_stop_on_limit = 1;     // M592 G — концевик одного мотора группы останавливает всю группу
+    bool _group_starting = false;
 
     // Fabion: какие моторы ведёт кольцевой буфер вместо Z и E.
     // Моторы: 0 X, 1 Y, 2 Z1, 3 E1, 4 Z2, 5 E2, 6 Z3, 7 E3. M588 K<z> L<e>
@@ -193,6 +243,9 @@ class StepDirDriverPos {
     volatile long servo_close_pos[SERVO_NUM]{136, 136, 136};
     volatile long servo_open_pos[SERVO_NUM]{115, 115, 115};
 int _tool_recognise_pin[8] {};
+
+    int  _pinStopMin[AXIS_NUM]{};
+    int  _pinStopMax[AXIS_NUM]{};
 
   private:
     int _pinStep[AXIS_NUM]{};

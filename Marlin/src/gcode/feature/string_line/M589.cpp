@@ -26,10 +26,13 @@ void GcodeSuite::M589() {
         #ifdef KINEMATIK
         motors.ring_buf_en = false;
         #endif
-        for(int i=0; i<8;i++)
+        for(int i=0; i<AXIS_NUM;i++)
         {
             motors.step(0L, (byte)i);   // Fabion: через step(0) — заодно прерывается базирование/захват
         }
+        motors.group_hold_mask = 0;     // РАСК: отменить общий старт группы
+        motors.group_mask = 0;
+        // тормоза зажмутся сами через M592 T<мс> после остановки (в авторежиме)
     }
 
     if (parser.seen('A')) 

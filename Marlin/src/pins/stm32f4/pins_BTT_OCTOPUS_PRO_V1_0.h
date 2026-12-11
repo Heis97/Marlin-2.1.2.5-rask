@@ -30,12 +30,13 @@
 
 #define TEMP_B_MAX31865                          PF8   // TH0
 
-#define TEMP_0_CS_PIN                     PB1   // Max31865 CS//   PF8 internal
-#define TEMP_1_CS_PIN                     PB2   // Max31865 CS//   PF8 internal
-#define TEMP_2_CS_PIN                     PC15   // Max31865 CS//   PF8 internal
-#define TEMP_B_SCK_PIN                    PA5
-#define TEMP_B_MISO_PIN                   PA6
-#define TEMP_B_MOSI_PIN                   PA7
+// РАСК: PB1, PB2, PC15, PA4, PA7 на EXP2 заняты концевиками — MAX31865 не используется
+#define TEMP_0_CS_PIN                     -1    // было PB1
+#define TEMP_1_CS_PIN                     -1    // было PB2
+#define TEMP_2_CS_PIN                     -1    // было PC15
+#define TEMP_B_SCK_PIN                    -1    // было PA5
+#define TEMP_B_MISO_PIN                   -1    // было PA6
+#define TEMP_B_MOSI_PIN                   -1    // было PA7
 //#define SOFTWARE_SPI                            // Max31865 and LCD SD share a set of SPIs, Set SD to softwareSPI for Max31865
 //#define FORCE_SOFT_SPI
 
@@ -52,9 +53,10 @@
 
 
 //#define RELAY_0_PIN  PA8  //PA0
-#define RELAY_1_PIN  PA3
+// РАСК: PA3 (HE1) и PB11 (HE3) — тормоза лифтов 2 и 4, реле на них не назначать
+#define RELAY_1_PIN  -1   // было PA3
 #define RELAY_2_PIN  PB0
-#define RELAY_3_PIN  PB11
+#define RELAY_3_PIN  -1   // было PB11
 
 #if NUM_BOARD == 2
 #define RELAY_0_PIN  PA9

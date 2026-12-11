@@ -1170,6 +1170,7 @@ void setup() {
 
   TERN_(MARLIN_TEST_BUILD, runStartupTests());
   reset_stepper_drivers();
+  motors.late_init_pins();   // РАСК: после инициализации USB и Marlin вернуть режимы пинов (PA9/PA10 — 9-й мотор)
   motors.wake_up_all();
   
 }

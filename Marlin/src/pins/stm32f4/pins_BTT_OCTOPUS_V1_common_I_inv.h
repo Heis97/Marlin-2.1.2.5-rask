@@ -40,22 +40,77 @@
 #define I2C_SDA_PIN                       -1
 
 //----------------------------------------------------------------------------
-// Fabion (одна плата, NUM_BOARD 1). Пины пока не назначены: -1 = не подключено.
-// Прошивка проверяет каждый пин на -1 и тогда к нему не обращается.
+// РАСК (одна плата, NUM_BOARD 1): 4 лифта (у каждого тормоз и 2 концевика),
+// 4 аутригера (по 1 концевику), ось X (9-й мотор на внешнем драйвере, 1 концевик).
+// -1 = не подключено: прошивка проверяет каждый пин и к -1 не обращается.
+//
+// Моторы (номер = индекс в M587 I<n>):
+//   0 lift1  1 lift2  2 lift3  3 lift4      — MOTOR0..MOTOR3 Octopus
+//   4 outrig1 5 outrig2 6 outrig3 7 outrig4 — MOTOR4..MOTOR7 Octopus
+//   8 X                                     — внешний драйвер: STEP PA9, DIR PA10, без EN
 //----------------------------------------------------------------------------
-// Сервоприводы захвата шприцов (M577 I0..I2)
-#define SERVO_C1_PIN                       PA6
-#define SERVO_C2_PIN                       PA5
+// Сервоприводы и концевики шприцов Fabion — на РАСК их нет (PA4..PA7, PB2 заняты концевиками лифтов)
+#define SERVO_C1_PIN                       -1
+#define SERVO_C2_PIN                       -1
 #define SERVO_C3_PIN                       -1
 
-#define SYR_END1_PIN                       PA4
-#define SYR_END2_PIN                       PB2
+#define SYR_END1_PIN                       -1
+#define SYR_END2_PIN                       -1
 #define SYR_END3_PIN                       -1
 
-// Лазерная система калибровки сопла: 2 входа (0 = луч перекрыт)
-#define LASER_END1_PIN                     PB8
-#define LASER_END2_PIN                     PB9
+// Лазерная система подключена к контроллеру робота, не к Octopus
+#define LASER_END1_PIN                     -1
+#define LASER_END2_PIN                     -1
 #define LASER_POWER_PIN                    -1
+
+// 9-й мотор — ось X, внешний драйвер (EN нет)
+#define M8_STEP_PIN                        PA9
+#define M8_DIR_PIN                         PA10
+#define M8_ENABLE_PIN                      -1
+
+// Концевики (разъёмы 3 pin: 1 sign, 2 +5V, 3 GND). Концевики ОПТИЧЕСКИЕ, питание 5 В, на сигнале до 5 В.
+// На STM32H723 (DS13313, табл. 7) PA4, PA5, PA7, PE7, PE8, PE9 — TT (только 3,3 В), поэтому концевики
+// с этих пинов перенесены на 5-вольтовые (FT): PA6 на EXP2 и разъёмы STOP0..STOP3 (PG6, PG9, PG10, PG11).
+// На STOP0..STOP3 снять перемычки DIAG (иначе туда подключён выход DIAG драйвера TMC).
+// EXP2
+#define END_X_PIN                          PC15  // EXP2 (FT)
+#define END_LIFT_TOP1_PIN                  PA6   // EXP2 (FT)   было PA7 (TT)
+#define END_LIFT_TOP2_PIN                  PB2   // EXP2 (FT)
+#define END_LIFT_TOP3_PIN                  PG6   // STOP0 (FT)  было PA4 (TT)
+#define END_LIFT_TOP4_PIN                  PB1   // EXP2 (FT)
+// EXP1
+#define END_LIFT_BOT1_PIN                  PE15  // EXP1 (FT)
+#define END_LIFT_BOT2_PIN                  PE14  // EXP1 (FT)
+#define END_LIFT_BOT3_PIN                  PE13  // EXP1 (FT)
+#define END_LIFT_BOT4_PIN                  PE12  // EXP1 (FT)
+#define END_OUTRIG1_PIN                    PE10  // EXP1 (FT)
+#define END_OUTRIG2_PIN                    PG9   // STOP1 (FT)  было PE9 (TT)
+#define END_OUTRIG3_PIN                    PG10  // STOP2 (FT)  было PE7 (TT)
+#define END_OUTRIG4_PIN                    PG11  // STOP3 (FT)  было PE8 (TT)
+// Внутренняя подтяжка входов концевиков. Оптические концевики сами выдают 0/5 В, а при напряжении на входе
+// выше VDD+0,3 В подтяжки должны быть выключены (DS13313, сноска к табл. «I/O static characteristics»).
+// 1 — включить подтяжку (только для концевиков с открытым коллектором / механических).
+#define RASK_END_PULLUP                    0
+
+// Концевики по моторам.
+//  MIN — концевик на «минусовом» конце хода (координата уменьшается), MAX — на «плюсовом».
+//  HOME — единственный концевик оси: он стоит со стороны базирования (K в M587).
+//  У лифтов «+» должно быть ВВЕРХ (подбирается D в M587), тогда низ = MIN, верх = MAX.
+//  Если у лифта «+» вниз — либо поменять D, либо M587 I<n> G1 (поменять MIN и MAX местами).
+#define M0_END_MIN_PIN                     END_LIFT_BOT1_PIN
+#define M0_END_MAX_PIN                     END_LIFT_TOP1_PIN
+#define M1_END_MIN_PIN                     END_LIFT_BOT2_PIN
+#define M1_END_MAX_PIN                     END_LIFT_TOP2_PIN
+#define M2_END_MIN_PIN                     END_LIFT_BOT3_PIN
+#define M2_END_MAX_PIN                     END_LIFT_TOP3_PIN
+#define M3_END_MIN_PIN                     END_LIFT_BOT4_PIN
+#define M3_END_MAX_PIN                     END_LIFT_TOP4_PIN
+
+// Тормоза лифтов: выходы HE0..HE3 (Octopus Pro v1.1: HE0 = PA0, MOTOR3 EN = PA2)
+#define BRAKE1_PIN                         PA0   // HE0 — тормоз лифта 1 (мотор 0)
+#define BRAKE2_PIN                         PA3   // HE1 — тормоз лифта 2 (мотор 1)
+#define BRAKE3_PIN                         PB10  // HE2 — тормоз лифта 3 (мотор 2)
+#define BRAKE4_PIN                         PB11  // HE3 — тормоз лифта 4 (мотор 3)
 
 // Датчики головок прежней машины — на Fabion не используются
 #define TOOL0_RECOGNISE0_PIN               -1
@@ -80,15 +135,16 @@
 //
 // Trinamic Stallguard pins
 //
-// Fabion: концевики по номерам моторов (0 X, 1 Y, 2 Z1, 3 E1, 4 Z2, 5 E2, 6 Z3, 7 E3)
-#define X_DIAG_PIN                         PE8   // мотор 0 — X
-#define Y_DIAG_PIN                         PE7   // мотор 1 — Y
-#define Z_DIAG_PIN                         PE9   // мотор 2 — Z1
-#define I_DIAG_PIN                         PE10  // мотор 3 — E1
-#define J_DIAG_PIN                         PE12  // мотор 4 — Z2
-#define K_DIAG_PIN                         PE13  // мотор 5 — E2
-#define U_DIAG_PIN                         PE14  // мотор 6 — Z3
-#define E0_DIAG_PIN                        -1    // мотор 7 — E3 (пин не назначен)
+// РАСК: «основной» концевик каждого мотора (у лифтов — нижний, у аутригеров и X — единственный).
+// Эти имена нужны модулю endstops Marlin; сама прошивка РАСК берёт концевики из M*_END_* и END_*_PIN.
+#define X_DIAG_PIN                         END_LIFT_BOT1_PIN   // мотор 0 — лифт 1 (низ)
+#define Y_DIAG_PIN                         END_LIFT_BOT2_PIN   // мотор 1 — лифт 2 (низ)
+#define Z_DIAG_PIN                         END_LIFT_BOT3_PIN   // мотор 2 — лифт 3 (низ)
+#define I_DIAG_PIN                         END_LIFT_BOT4_PIN   // мотор 3 — лифт 4 (низ)
+#define J_DIAG_PIN                         END_OUTRIG1_PIN     // мотор 4 — аутригер 1
+#define K_DIAG_PIN                         END_OUTRIG2_PIN     // мотор 5 — аутригер 2
+#define U_DIAG_PIN                         END_OUTRIG3_PIN     // мотор 6 — аутригер 3
+#define E0_DIAG_PIN                        END_OUTRIG4_PIN     // мотор 7 — аутригер 4
 
 
 /*#define X_DIAG_PIN                        PE8  // 
@@ -313,7 +369,10 @@
 // Heaters / Fans
 //
 #define HEATER_BED_PIN                   PA1//   PA0 //PA10  // Hotbed
-#define HEATER_0_PIN                        PA0 //PA1  // Heater0//PA0
+// РАСК: HE0 (PA0) занят тормозом лифта 1. Нагреватель hotend 0 Marlin постоянно пишет в свой пин
+// (программный ШИМ), поэтому он перенесён на выход стола PA1: оба нагревателя выключены (уставка 0),
+// выход BED на плате ничем не занимать.
+#define HEATER_0_PIN                        PA1 //PA0  // Heater0
 #define HEATER_1_PIN                        -1//PA3   // Heater1
 #define HEATER_2_PIN                       -1  // Heater2 PB0   //PA8
 #define HEATER_3_PIN                       -1// PB11  // Heater3
@@ -360,7 +419,7 @@
 // NeoPixel LED
 //
 #ifndef BOARD_NEOPIXEL_PIN
-  #define BOARD_NEOPIXEL_PIN                PB10
+  #define BOARD_NEOPIXEL_PIN                -1    // РАСК: PB10 (HE2) — тормоз лифта 3
 #endif
 
 

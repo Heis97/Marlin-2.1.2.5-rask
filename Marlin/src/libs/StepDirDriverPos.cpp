@@ -4,13 +4,46 @@ StepDirDriverPos.h - библиотека управления STEP/DIR драй
 */
 
 #include "StepDirDriverPos.h"
+#include "../HAL/shared/Delay.h"   // РАСК: DELAY_US для паузы DIR → STEP
 
 
 
-int step_pins[AXIS_NUM] {X_STEP_PIN,  Y_STEP_PIN,  Z_STEP_PIN,  I_STEP_PIN,  J_STEP_PIN,  K_STEP_PIN,  U_STEP_PIN,  E0_STEP_PIN  };
-int dir_pins [AXIS_NUM] {X_DIR_PIN,   Y_DIR_PIN,   Z_DIR_PIN,   I_DIR_PIN,   J_DIR_PIN,   K_DIR_PIN,   U_DIR_PIN,   E0_DIR_PIN   };
-int en_pins  [AXIS_NUM] {X_ENABLE_PIN,Y_ENABLE_PIN,Z_ENABLE_PIN,I_ENABLE_PIN,J_ENABLE_PIN,K_ENABLE_PIN,U_ENABLE_PIN,E0_ENABLE_PIN};
-int stop_pins[AXIS_NUM] {X_DIAG_PIN,  Y_DIAG_PIN,  Z_DIAG_PIN,  I_DIAG_PIN,  J_DIAG_PIN,  K_DIAG_PIN,  U_DIAG_PIN,  E0_DIAG_PIN  };
+// РАСК: 0..3 лифты (MOTOR0..3), 4..7 аутригеры (MOTOR4..7), 8 — ось X (внешний драйвер PA9/PA10, без EN)
+int step_pins[AXIS_NUM] {X_STEP_PIN,  Y_STEP_PIN,  Z_STEP_PIN,  I_STEP_PIN,  J_STEP_PIN,  K_STEP_PIN,  U_STEP_PIN,  E0_STEP_PIN,   M8_STEP_PIN  };
+int dir_pins [AXIS_NUM] {X_DIR_PIN,   Y_DIR_PIN,   Z_DIR_PIN,   I_DIR_PIN,   J_DIR_PIN,   K_DIR_PIN,   U_DIR_PIN,   E0_DIR_PIN,    M8_DIR_PIN   };
+int en_pins  [AXIS_NUM] {X_ENABLE_PIN,Y_ENABLE_PIN,Z_ENABLE_PIN,I_ENABLE_PIN,J_ENABLE_PIN,K_ENABLE_PIN,U_ENABLE_PIN,E0_ENABLE_PIN, M8_ENABLE_PIN};
+// Единственный концевик оси (со стороны базирования): аутригеры и X. У лифтов его нет — у них MIN и MAX.
+int stop_pins[AXIS_NUM] {-1, -1, -1, -1, END_OUTRIG1_PIN, END_OUTRIG2_PIN, END_OUTRIG3_PIN, END_OUTRIG4_PIN, END_X_PIN};
+// Концевики лифтов: MIN — низ, MAX — верх (при «+» вверх)
+int stop_min_pins[AXIS_NUM] {M0_END_MIN_PIN, M1_END_MIN_PIN, M2_END_MIN_PIN, M3_END_MIN_PIN, -1, -1, -1, -1, -1};
+int stop_max_pins[AXIS_NUM] {M0_END_MAX_PIN, M1_END_MAX_PIN, M2_END_MAX_PIN, M3_END_MAX_PIN, -1, -1, -1, -1, -1};
+// РАСК: пауза между установкой DIR и первым импульсом STEP для внешних драйверов, мкс
+#ifndef RASK_DIR_SETUP_US
+  #define RASK_DIR_SETUP_US 10
+#endif
+
+// Вход концевика: без подтяжки для оптических концевиков с выходом 5 В (RASK_END_PULLUP в файле пинов)
+#if defined(RASK_END_PULLUP) && RASK_END_PULLUP
+  #define END_INPUT(P) SET_INPUT_PULLUP(P)
+#else
+  #define END_INPUT(P) SET_INPUT(P)
+#endif
+
+// Тормоза лифтов (HE0..HE3)
+int brake_pins_def[BRAKE_NUM] {BRAKE1_PIN, BRAKE2_PIN, BRAKE3_PIN, BRAKE4_PIN};
+
+// РАСК: USB платы (OTG_HS в режиме FS) по карте варианта MARLIN_H723ZE при запуске забирает себе
+// PA8 (SOF), PA9 (VBUS) и PA10 (ID), а PA9/PA10 — это STEP/DIR 9-го мотора (ось X).
+// Датчик VBUS в ядре выключен (USBD_VBUS_DETECTION_ENABLE не задан), так что USB хватает DM/DP.
+// Эта карта заменяет слабую (WEAK) карту из variants/MARLIN_H723ZE/PeripheralPins.c.
+#if defined(STM32H7xx) && defined(USE_USB_HS_IN_FS) && (defined(HAL_PCD_MODULE_ENABLED) || defined(HAL_HCD_MODULE_ENABLED))
+const PinMap PinMap_USB_OTG_HS[] = {
+  {PA_11,  USB_OTG_HS, STM_PIN_DATA(STM_MODE_AF_PP, GPIO_PULLUP, GPIO_AF_NONE)}, // USB_OTG_HS_DM
+  {PA_12,  USB_OTG_HS, STM_PIN_DATA(STM_MODE_AF_PP, GPIO_PULLUP, GPIO_AF_NONE)}, // USB_OTG_HS_DP
+  {NC,     NP,         0}
+};
+#define RASK_USB_PINMAP_OVERRIDE 1
+#endif
 
 
 int servo_pins[SERVO_NUM]{SERVO_C1_PIN ,SERVO_C2_PIN, SERVO_C3_PIN };
@@ -27,35 +60,35 @@ volatile long servo_open_pos[SERVO_NUM]{115,115,115};
 volatile long servo_close_pos[SERVO_NUM]{136,136,136};   
 
 
-int _endstop_val[AXIS_NUM]{0,0,0,0,0,0,0,0 }; 
-int end_inv[AXIS_NUM]{0, 0, 0, 1, 1, 1, 1, 0 }; 
-long home_pos[AXIS_NUM]{0,  0,  0,  0,  0,  0,  0,  0 }; 
+int _endstop_val[AXIS_NUM]{0,0,0,0,0,0,0,0,0 }; 
+int end_inv[AXIS_NUM]{0, 0, 0, 1, 1, 1, 1, 0, 0 }; 
+long home_pos[AXIS_NUM]{0,  0,  0,  0,  0,  0,  0,  0,  0 }; 
 
-long software_endstop_min[AXIS_NUM]{0,  0,  0,  0,  0,  0,  0,  0 }; 
-long software_endstop_max[AXIS_NUM]{1000,  1000,  1000,  1000,  1000,  1000,  1000,  1000 }; 
+long software_endstop_min[AXIS_NUM]{0,  0,  0,  0,  0,  0,  0,  0,  0 }; 
+long software_endstop_max[AXIS_NUM]{1000,  1000,  1000,  1000,  1000,  1000,  1000,  1000,  1000 }; 
 
-int home_dir_sdp[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1 };
-int motor_dir[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1 };
+int home_dir_sdp[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1,  1 };
+int motor_dir[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1,  1 };
 //int steps_pr_mm[AXIS_NUM] { 800, 160, 240,240, 240, 240, 120, 100  };
-float steps_pr_mm[AXIS_NUM] { 80, 80, 80,80, 80, 80, 40, 80  };
+float steps_pr_mm[AXIS_NUM] { 80, 80, 80,80, 80, 80, 40, 80, 80  };
 
 
-float steps_pr_mm_orig[AXIS_NUM] { 80, 80, 80,94, 94, 94, 47, 100  };
-float steps_pr_mm_k[AXIS_NUM] { 1, 1, 1, 1, 1, 1, 1, 1};
-
-
-
-
-volatile bool do_step[AXIS_NUM]{false,false,false,false,false,false,false,false}; 
-volatile bool _homing_need[AXIS_NUM]{false,false,false,false,false,false,false,false};     
-volatile bool _homed[AXIS_NUM]{false,false,false,false,false,false,false,false};     
+float steps_pr_mm_orig[AXIS_NUM] { 80, 80, 80,94, 94, 94, 47, 100, 80  };
+float steps_pr_mm_k[AXIS_NUM] { 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
 
 
-volatile int _vibro[AXIS_NUM]{0,  0,  0,  1,  1,  1,  1,  1 }; 
-volatile int vibro_ampl[AXIS_NUM] {15,  15,  15,  10,  10,  10,  10,  10  };
-volatile int vibro_counter[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1  };
-volatile int cur_dir[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1  };
+
+volatile bool do_step[AXIS_NUM]{false,false,false,false,false,false,false,false,false}; 
+volatile bool _homing_need[AXIS_NUM]{false,false,false,false,false,false,false,false,false};     
+volatile bool _homed[AXIS_NUM]{false,false,false,false,false,false,false,false,false};     
+
+
+
+volatile int _vibro[AXIS_NUM]{0,  0,  0,  1,  1,  1,  1,  1,  0 }; 
+volatile int vibro_ampl[AXIS_NUM] {15,  15,  15,  10,  10,  10,  10,  10,  15  };
+volatile int vibro_counter[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1,  1  };
+volatile int cur_dir[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1,  1  };
 //#endif
 int count_handl = 0;
 #define DIV_VEL_ZERO 10000
@@ -75,11 +108,17 @@ StepDirDriverPos::StepDirDriverPos (int* pinStep, int* pinDir, int* pinEn, int* 
     _pinDir [i] = pinDir[i];
     _pinEn  [i] = pinEn[i];
     _pinStop[i] = pinStop[i];
-    SET_OUTPUT(_pinStep[i]); WRITE(_pinStep[i], LOW);
-    SET_OUTPUT(_pinDir[i]); WRITE(_pinDir[i], LOW);
-    SET_OUTPUT(_pinEn[i]); WRITE(_pinDir[i], LOW);
+    _pinStopMin[i] = stop_min_pins[i];
+    _pinStopMax[i] = stop_max_pins[i];
+    // РАСК: у 9-го мотора нет EN (-1) — к пину -1 не обращаемся
+    if(PIN_OK(_pinStep[i])) { SET_OUTPUT(_pinStep[i]); WRITE(_pinStep[i], LOW); }
+    if(PIN_OK(_pinDir[i]))  { SET_OUTPUT(_pinDir[i]);  WRITE(_pinDir[i], LOW); }
+    if(PIN_OK(_pinEn[i]))   { SET_OUTPUT(_pinEn[i]);   WRITE(_pinEn[i], LOW); }   // LOW — драйвер включён
      
-    if(PIN_OK(_pinStop[i])) SET_INPUT(_pinStop[i]);   // -1 = концевика нет
+    // концевики: вход (подтяжка — RASK_END_PULLUP); -1 = концевика нет
+    if(PIN_OK(_pinStop[i]))    END_INPUT(_pinStop[i]);
+    if(PIN_OK(_pinStopMin[i])) END_INPUT(_pinStopMin[i]);
+    if(PIN_OK(_pinStopMax[i])) END_INPUT(_pinStopMax[i]);
     _steps[i] = 0;
     //_fixStop = false;
     _divider[i] = DIV_VEL_ZERO;
@@ -102,9 +141,16 @@ StepDirDriverPos::StepDirDriverPos (int* pinStep, int* pinDir, int* pinEn, int* 
   }
 
   vibro_ampl[E0_AXIS] = 30;
-  // E1..E3 (моторы 3, 5, 7) спят, пока не нужны
-  sleep(3); sleep(5); sleep(7);
+  // РАСК: все моторы включены (у Fabion моторы 3, 5, 7 спали до первого движения)
   pin_stop_delta_calibr = E0_DIAG_PIN;
+
+  // РАСК: тормоза — выходы, при включении зажаты
+  for(int b=0; b<BRAKE_NUM; b++)
+  {
+    brake_pins[b] = brake_pins_def[b];
+    _brake_released[b] = false;
+    if(PIN_OK(brake_pins[b])) { SET_OUTPUT(brake_pins[b]); WRITE(brake_pins[b], brake_release_level ? LOW : HIGH); }
+  }
 
   for(int i=0; i<SERVO_NUM;i++)
   {
@@ -147,6 +193,24 @@ StepDirDriverPos::StepDirDriverPos (int* pinStep, int* pinDir, int* pinEn, int* 
 
 }
 
+// РАСК: повторно выставить режимы пинов в конце setup(): к этому моменту USB, Marlin (endstops.init)
+// и периферия уже прошли инициализацию и могли перенастроить общие пины. Состояние тормозов сохраняется.
+void StepDirDriverPos::late_init_pins()
+{
+  for (byte i=0; i<AXIS_NUM; i++)
+  {
+    if(PIN_OK(_pinStep[i])) { SET_OUTPUT(_pinStep[i]); WRITE(_pinStep[i], LOW); }
+    if(PIN_OK(_pinDir[i]))  { SET_OUTPUT(_pinDir[i]); WRITE(_pinDir[i], cur_dir[i] ? HIGH : LOW); }
+    if(PIN_OK(_pinEn[i]))   SET_OUTPUT(_pinEn[i]);
+    if(PIN_OK(_pinStop[i]))    END_INPUT(_pinStop[i]);
+    if(PIN_OK(_pinStopMin[i])) END_INPUT(_pinStopMin[i]);
+    if(PIN_OK(_pinStopMax[i])) END_INPUT(_pinStopMax[i]);
+  }
+  for(int b=0; b<BRAKE_NUM; b++)
+    if(PIN_OK(brake_pins[b])) SET_OUTPUT(brake_pins[b]);
+  brake_apply_level();
+}
+
 long counter_steps = 0;
 //------------------------------- управление коммутацией фаз
 // метод должен вызываться регулярно с максимальной частотой коммутации фаз
@@ -169,6 +233,8 @@ void  StepDirDriverPos::control(byte num) {
   };
   // делитель частоты коммутации
   if ( _steps[num] == 0 ) return;
+  // РАСК: ось ждёт отпускания тормоза или общего старта группы
+  if ( _brake_hold[num] ) return;
   //двигатель не остановлен
   _dividerCount[num]++;  
   if ( _dividerCount[num] < _divider[num] ) return;  
@@ -365,6 +431,7 @@ void  StepDirDriverPos::control() {
   #endif
   control_counter++;
 
+  control(8);
   control(7);
   control(6);
   control(5);
@@ -392,11 +459,16 @@ void  StepDirDriverPos::control() {
 // инициирует поворот двигателя на заданное число шагов
 void  StepDirDriverPos::step(long steps, byte num) { 
 
+  if(num>=AXIS_NUM) return;
+  const uint16_t bit = (uint16_t)(1u << num);
+
   if(steps==0 ) 
   {
     _steps[num]= 0; 
     _vel[num] = 0;
     _vel_prev[num] = 0;
+    _brake_hold[num] = false;          // РАСК: остановленной оси ждать тормоз незачем
+    group_hold_mask &= (uint16_t)~bit;
     // Fabion: остановка прерывает базирование — вернуть мягкие концевики, иначе они остались бы выключены
     if(_homing_need[num] || _homing_syr[num])
     {
@@ -414,11 +486,42 @@ void  StepDirDriverPos::step(long steps, byte num) {
     _steps[num] = 0;
     return;
   }
-  
-  if(num==3 || num==5 || num==7) WRITE(_pinEn[num], LOW);   // E1..E3 (моторы 3, 5, 7) будятся при движении
+
+  // РАСК: в сработавший концевик не едем. При базировании можно — тогда оно сразу закончится.
+  if(!_homing_need[num] && !_homing_syr[num] && end_hit_dir(num, steps > 0 ? 1 : -1))
+  {
+    _steps[num] = 0;
+    limit_hit[num] = 1;
+    return;
+  }
+  // РАСК: ручной режим тормозов (M592 A0) — с зажатым тормозом не едем
+  const int b = brake_of_axis(num);
+  if(b >= 0 && !brake_auto && !_brake_released[b])
+  {
+    _steps[num] = 0;
+    brake_refused[num] = 1;
+    return;
+  }
+  brake_refused[num] = 0;
+  limit_hit[num] = 0;
+
+  // одиночная команда забирает ось из ожидания общего старта группы
+  if(!_group_starting) group_hold_mask &= (uint16_t)~bit;
+  if(b < 0) _brake_hold[num] = false;
+  brake_prepare(num);                       // отпустить тормоз; ось ждёт brake_on_delay_ms
+  if(_group_starting) _brake_hold[num] = true;   // общий старт группы — отпускает group_handler()
+
+  wake_up(num);                             // РАСК: любой мотор включается при движении
 
 
-  if ( SIGN(steps)*motor_dir[num] < 0 )//*motor_dir[num]
+  const int new_dir = ( SIGN(steps)*motor_dir[num] < 0 ) ? 0 : 1;
+  if ( new_dir != cur_dir[num] && _steps[num] != 0 )
+  {
+    // РАСК: смена направления на ходу — сначала остановить шаги, иначе внешний драйвер
+    // может получить импульс STEP сразу после фронта DIR
+    _steps[num] = 0;
+  }
+  if ( new_dir == 0 )//*motor_dir[num]
    {
     WRITE(_pinDir[num], LOW);
     cur_dir[num] = 0;
@@ -428,6 +531,8 @@ void  StepDirDriverPos::step(long steps, byte num) {
     WRITE(_pinDir[num], HIGH);
     cur_dir[num] = 1;
   }
+  // РАСК: внешним драйверам нужна пауза между DIR и первым STEP (у DM542/TB6600 — до 5 мкс)
+  DELAY_US(RASK_DIR_SETUP_US);
   _steps[num] = (volatile long)steps;
 
   if(software_endstop_en[num]>0)
@@ -445,7 +550,7 @@ void  StepDirDriverPos::step(float dist, byte num) {
 
 void StepDirDriverPos::wake_up(byte num)
 {
-  WRITE(_pinEn[num], LOW);
+  if(num<AXIS_NUM && PIN_OK(_pinEn[num])) WRITE(_pinEn[num], LOW);
 }
 
 void StepDirDriverPos::wake_up_all()
@@ -455,7 +560,7 @@ void StepDirDriverPos::wake_up_all()
 
 void StepDirDriverPos::sleep(byte num)
 {
-  WRITE(_pinEn[num], HIGH);
+  if(num<AXIS_NUM && PIN_OK(_pinEn[num])) WRITE(_pinEn[num], HIGH);
 }
 
 void StepDirDriverPos::sleep_all()
@@ -465,7 +570,7 @@ void StepDirDriverPos::sleep_all()
 
 void StepDirDriverPos::sleep_string(byte motors_tens[5])
 {
-  for (byte i=0; i<AXIS_NUM;i++) sleep(motors_tens[i]);
+  for (byte i=0; i<5;i++) sleep(motors_tens[i]);
 }
 
 void  StepDirDriverPos::gotopos(long int koord, byte num) {
@@ -797,29 +902,16 @@ void StepDirDriverPos::home_handler(byte _num)
     }
   }
 
-  // Fabion: READ(-1) на STM32 читает несуществующий порт и роняет плату (HardFault),
-  // поэтому ось без концевика считается «не сработавшей»
-  if(PIN_OK(_pinStop[_num]))
-  {
-    _endstop_val[_num] = READ(_pinStop[_num]);  
-    if(end_inv[_num]>0)
-    {
-      if(_endstop_val[_num]==0) _endstop_val[_num] = 1;
-      else _endstop_val[_num] = 0;
-    }
-  }
-  else _endstop_val[_num] = 0;
-
-  // Fabion: защита от ложных срабатываний при базировании (помехи от моторов на проводах концевиков).
-  // Ось останавливается, только если концевик держится сработавшим непрерывно HOME_DEBOUNCE_MS мс.
-  static uint32_t trig_since[AXIS_NUM] = {0};
-  static bool trig_on[AXIS_NUM] = {false};
-  const uint32_t HOME_DEBOUNCE_MS = 25;
+  // РАСК: все концевики оси (MIN, MAX, HOME) читаются в read_endstops() — с проверкой пина на -1
+  // (READ(-1) на STM32 роняет плату) и антидребезгом end_debounce_ms.
+  read_endstops(_num);
+  // концевик со стороны базирования (с антидребезгом)
+  const bool home_hit = home_dir_sdp[_num] > 0 ? _hit_pos[_num] : _hit_neg[_num];
   const uint32_t now = millis();
-  if(_endstop_val[_num]!=1) trig_on[_num] = false;
-  else if(!trig_on[_num]) { trig_on[_num] = true; trig_since[_num] = now; }
+  const uint32_t HOME_DEBOUNCE_MS = (uint32_t)end_debounce_ms;
 
   // Fabion: захват шприца — остановка по концевику штока (тот же антидребезг) или по основному концевику
+  // (на РАСК шприцев нет: _homing_syr включается только командой M587 I<3|5|7> J)
   static uint32_t syr_since[AXIS_NUM] = {0};
   static bool syr_on[AXIS_NUM] = {false};
   if(_num==3 || _num==5 || _num==7)
@@ -831,7 +923,7 @@ void StepDirDriverPos::home_handler(byte _num)
     if(_homing_syr[_num])
     {
       const bool syr_hit  = syr_on[_num]  && (uint32_t)(now - syr_since[_num])  >= HOME_DEBOUNCE_MS;
-      const bool main_hit = trig_on[_num] && (uint32_t)(now - trig_since[_num]) >= HOME_DEBOUNCE_MS;
+      const bool main_hit = home_hit;
       if(syr_hit || main_hit)
       {
         _homing_syr[_num] = false;
@@ -843,20 +935,238 @@ void StepDirDriverPos::home_handler(byte _num)
     }
   }
 
-  if(!_homing_need[_num]) return;
-  
-  if(trig_on[_num] && (uint32_t)(now - trig_since[_num]) >= HOME_DEBOUNCE_MS)
+  if(_homing_need[_num])
   {
-    _homing_need[_num] = false;
-    _homed[_num] = true;
-    step(0L,_num);
-    if(home_dir_sdp[_num]==1) setPos(software_endstop_max[_num],_num);
-    if(home_dir_sdp[_num]==-1) setPos(software_endstop_min[_num],_num);
-    software_endstop_en[_num] = software_endstop_en_prev[_num];
-    // step(-home_dir_sdp[_num]*100L,_num);       
+    if(home_hit)
+    {
+      _homing_need[_num] = false;
+      _homed[_num] = true;
+      step(0L,_num);
+      if(home_dir_sdp[_num]==1) setPos(software_endstop_max[_num],_num);
+      if(home_dir_sdp[_num]==-1) setPos(software_endstop_min[_num],_num);
+      software_endstop_en[_num] = software_endstop_en_prev[_num];
+      // step(-home_dir_sdp[_num]*100L,_num);       
+    }
+    return;
   }
-  
-  
+
+  // РАСК: концевики как ограничители хода — ось, едущая в сработавший концевик, останавливается.
+  // Если ось запущена групповой командой (M594) и включено M592 G1 — останавливается вся группа.
+  if(_steps[_num] != 0 && !_brake_hold[_num])
+  {
+    const int d = _steps[_num] > 0 ? 1 : -1;
+    if((d > 0 && _hit_pos[_num]) || (d < 0 && _hit_neg[_num]))
+    {
+      step(0L,_num);
+      limit_hit[_num] = 1;
+      const uint16_t bit = (uint16_t)(1u << _num);
+      if(group_stop_on_limit && (group_mask & bit)) group_stop(group_mask);
+    }
+  }
+}
+
+//---------------------------- РАСК: концевики -----------------------------------
+void StepDirDriverPos::read_endstops(byte num)
+{
+  auto rd = [&](int pin) -> int {
+    if(!PIN_OK(pin)) return 0;              // концевика нет — «не сработал»
+    int v = READ(pin) ? 1 : 0;
+    if(end_inv[num]) v = !v;
+    return v;
+  };
+  int vmin = rd(_pinStopMin[num]);
+  int vmax = rd(_pinStopMax[num]);
+  if(end_swap[num]) { const int t = vmin; vmin = vmax; vmax = t; }
+  const int vhome = rd(_pinStop[num]);
+  _end_min_val[num]  = vmin;
+  _end_max_val[num]  = vmax;
+  _end_home_val[num] = vhome;
+
+  // концевик со стороны «-» и со стороны «+»: единственный (HOME) концевик стоит со стороны базирования
+  const int raw_neg = vmin || (home_dir_sdp[num] < 0 && vhome);
+  const int raw_pos = vmax || (home_dir_sdp[num] > 0 && vhome);
+  _endstop_val[num] = home_dir_sdp[num] > 0 ? raw_pos : raw_neg;   // для телеметрии (как у Fabion)
+
+  // антидребезг: сработавшим считается, только если держится end_debounce_ms непрерывно
+  static uint32_t since_n[AXIS_NUM] = {0}, since_p[AXIS_NUM] = {0};
+  static bool on_n[AXIS_NUM] = {false}, on_p[AXIS_NUM] = {false};
+  const uint32_t now = millis();
+  const uint32_t db = (uint32_t)(end_debounce_ms < 0 ? 0 : end_debounce_ms);
+  if(!raw_neg) on_n[num] = false; else if(!on_n[num]) { on_n[num] = true; since_n[num] = now; }
+  if(!raw_pos) on_p[num] = false; else if(!on_p[num]) { on_p[num] = true; since_p[num] = now; }
+  _hit_neg[num] = on_n[num] && (uint32_t)(now - since_n[num]) >= db;
+  _hit_pos[num] = on_p[num] && (uint32_t)(now - since_p[num]) >= db;
+}
+
+bool StepDirDriverPos::end_hit_dir(byte num, int dir)
+{
+  if(num >= AXIS_NUM) return false;
+  return dir > 0 ? _hit_pos[num] : _hit_neg[num];
+}
+
+//---------------------------- РАСК: тормоза -----------------------------------
+int StepDirDriverPos::brake_of_axis(byte num)
+{
+  for(int b = 0; b < BRAKE_NUM; b++)
+    if(brake_axis[b] == (int)num && PIN_OK(brake_pins[b])) return b;
+  return -1;
+}
+
+void StepDirDriverPos::brake_write(byte b, bool released)
+{
+  if(b >= BRAKE_NUM) return;
+  _brake_released[b] = released;
+  if(released) _brake_t[b] = millis();
+  _brake_idle_t[b] = millis();
+  if(PIN_OK(brake_pins[b])) WRITE(brake_pins[b], (released == (brake_release_level != 0)) ? HIGH : LOW);
+}
+
+void StepDirDriverPos::brake_apply_level()
+{
+  for(int b = 0; b < BRAKE_NUM; b++)
+    if(PIN_OK(brake_pins[b])) WRITE(brake_pins[b], (_brake_released[b] == (brake_release_level != 0)) ? HIGH : LOW);
+}
+
+void StepDirDriverPos::brake_engage_all()
+{
+  for(int b = 0; b < BRAKE_NUM; b++) brake_write(b, false);
+}
+
+// Перед движением оси: отпустить её тормоз. Ось ждёт (_brake_hold), пока тормоз не разожмётся.
+bool StepDirDriverPos::brake_prepare(byte num)
+{
+  const int b = brake_of_axis(num);
+  if(b < 0) return false;
+  _brake_idle_t[b] = millis();
+  if(!brake_auto) return false;
+  if(_brake_released[b]) return false;
+  _brake_hold[num] = true;          // сначала флаг ожидания, потом выход
+  brake_write(b, true);
+  return true;
+}
+
+// Вызывается из idle(): снимает ожидание после brake_on_delay_ms, зажимает тормоз через brake_off_delay_ms после остановки
+void StepDirDriverPos::brake_handler()
+{
+  const uint32_t now = millis();
+  for(int b = 0; b < BRAKE_NUM; b++)
+  {
+    const int ax = brake_axis[b];
+    if(ax < 0 || ax >= AXIS_NUM || !PIN_OK(brake_pins[b])) continue;
+    const uint16_t bit = (uint16_t)(1u << ax);
+    const bool in_group_start = (group_hold_mask & bit) != 0;
+
+    if(!brake_auto)
+    {
+      if(!in_group_start) _brake_hold[ax] = false;   // в ручном режиме тормоз не ждём
+      continue;
+    }
+    if(!_brake_released[b])
+    {
+      // тормоз зажат, а ось почему-то ждёт — отпустить тормоз (например, после смены режима)
+      if(_brake_hold[ax] && _steps[ax] != 0) brake_write(b, true);
+      continue;
+    }
+    if(_brake_hold[ax] && !in_group_start && (uint32_t)(now - _brake_t[b]) >= (uint32_t)brake_on_delay_ms)
+      _brake_hold[ax] = false;
+
+    if(_steps[ax] != 0 || _brake_hold[ax] || _homing_need[ax]) _brake_idle_t[b] = now;
+    else if((uint32_t)(now - _brake_idle_t[b]) >= (uint32_t)brake_off_delay_ms) brake_write(b, false);
+  }
+}
+
+//---------------------------- РАСК: группы моторов -----------------------------------
+// Все моторы маски стартуют одновременно: сначала у всех отпускаются тормоза,
+// после общей паузы group_handler() снимает ожидание сразу у всех (с выключенными прерываниями).
+static void group_finish_start(StepDirDriverPos &m, uint16_t mask)
+{
+  const uint32_t now = millis();
+  uint16_t moving = 0;
+  uint32_t need = 0;
+  for(byte i = 0; i < AXIS_NUM; i++)
+  {
+    const uint16_t bit = (uint16_t)(1u << i);
+    if(!(mask & bit)) continue;
+    if(m._steps[i] == 0) { m._brake_hold[i] = false; continue; }
+    moving |= bit;
+    const int b = m.brake_of_axis(i);
+    if(b >= 0 && m.brake_auto && m._brake_released[b])
+    {
+      const uint32_t passed = (uint32_t)(now - m._brake_t[b]);
+      if(passed < (uint32_t)m.brake_on_delay_ms)
+      {
+        const uint32_t rest = (uint32_t)m.brake_on_delay_ms - passed;
+        if(rest > need) need = rest;
+      }
+    }
+  }
+  m.group_hold_t = now;
+  m.group_hold_need_ms = need;
+  m.group_hold_mask = moving;
+  m.group_mask = moving;
+}
+
+void StepDirDriverPos::group_move(uint16_t mask, float val, bool absolute, bool in_steps)
+{
+  _group_starting = true;
+  for(byte i = 0; i < AXIS_NUM; i++)
+  {
+    if(!(mask & (1u << i))) continue;
+    const long target = in_steps ? (long)val : dist_to_steps(val, i);
+    step(absolute ? target - _pos[i] : target, i);
+  }
+  _group_starting = false;
+  group_finish_start(*this, mask);
+}
+
+void StepDirDriverPos::group_home(uint16_t mask)
+{
+  _group_starting = true;
+  for(byte i = 0; i < AXIS_NUM; i++)
+    if(mask & (1u << i)) home_axis(i);
+  _group_starting = false;
+  group_finish_start(*this, mask);
+}
+
+void StepDirDriverPos::group_stop(uint16_t mask)
+{
+  for(byte i = 0; i < AXIS_NUM; i++)
+    if(mask & (1u << i)) step(0L, i);
+  group_hold_mask &= (uint16_t)~mask;
+  group_mask &= (uint16_t)~mask;
+}
+
+void StepDirDriverPos::group_vel(uint16_t mask, float vel)
+{
+  for(byte i = 0; i < AXIS_NUM; i++)
+    if(mask & (1u << i)) setVelDest(vel, i);
+}
+
+void StepDirDriverPos::group_acs(uint16_t mask, float acs)
+{
+  for(byte i = 0; i < AXIS_NUM; i++)
+    if(mask & (1u << i)) setAcs(acs, i);
+}
+
+void StepDirDriverPos::group_handler()
+{
+  if(group_hold_mask)
+  {
+    if((uint32_t)(millis() - group_hold_t) >= group_hold_need_ms)
+    {
+      const uint16_t m = group_hold_mask;
+      hal.isr_off();                         // все оси группы трогаются в одном такте
+      for(byte i = 0; i < AXIS_NUM; i++) if(m & (1u << i)) _brake_hold[i] = false;
+      hal.isr_on();
+      group_hold_mask = 0;
+    }
+  }
+  if(group_mask && !group_hold_mask)
+  {
+    bool any = false;
+    for(byte i = 0; i < AXIS_NUM; i++) if((group_mask & (1u << i)) && _steps[i] != 0) any = true;
+    if(!any) group_mask = 0;
+  }
 }
 
 void  StepDirDriverPos::tool_recognise()
@@ -925,6 +1235,14 @@ void  StepDirDriverPos::home_handler()
 
 void  StepDirDriverPos::vel_handler(byte _num)
 {
+    // РАСК: пока ось ждёт тормоз / старт группы — скорость с нуля, разгон начнётся после ожидания
+    if(_brake_hold[_num]) {
+       _vel[_num]= 0;
+       _vel_prev[_num]= 0;
+       _time_ch_vel_prev[_num] = _time_ch_vel;
+       setDiv(DIV_VEL_ZERO, _num);
+       return;
+      }
     if(_steps[_num]== 0) {
        _vel[_num]= 0; 
        _vel_prev[_num]= 0; 
@@ -961,14 +1279,7 @@ void  StepDirDriverPos::vel_handler()
   }
   else
   {
-      vel_handler(0);
-      vel_handler(1);
-      vel_handler(2);
-      vel_handler(3);
-      vel_handler(4);
-      vel_handler(5);
-      vel_handler(6);
-      vel_handler(7);
+      for(byte i=0; i<AXIS_NUM; i++) vel_handler(i);
   }
 }
 void StepDirDriverPos::wait_idle()
@@ -1004,6 +1315,9 @@ void StepDirDriverPos::idle()
 
  //if(ring_buf_counter>=ring_buf_end) ring_buf_en = false;
   home_handler();
+  // РАСК: тормоза лифтов и общий старт групп
+  brake_handler();
+  group_handler();
 
   #ifdef KINEMATIK
   // E1..E3 (моторы 3, 5, 7): мотор поршня отключается после простоя

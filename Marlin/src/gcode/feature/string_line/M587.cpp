@@ -5,6 +5,10 @@
 #include "../../../module/string_periphery.h"
 
 void GcodeSuite::M587() {
+    // РАСК: номер мотора 0..8 (AXIS_NUM 9) — за пределы массивов не пишем
+    if (parser.seen('I') && (parser.intval('I') < 0 || parser.intval('I') >= AXIS_NUM)) return;
+    // РАСК: M587 I<n> G<0|1> — поменять местами концевики MIN и MAX (если у лифта «+» вниз)
+    if (parser.seen('I') && parser.seen('G')) { motors.end_swap[parser.byteval('I')] = parser.intval('G') ? 1 : 0; }
 
     if (parser.seen('I') && parser.seen('R')) { motors.steps_pr_mm[parser.byteval('I')] = parser.floatval('R');}
     if (parser.seen('I') && parser.seen('S')) { motors.step(parser.floatval('S'),parser.byteval('I')); }

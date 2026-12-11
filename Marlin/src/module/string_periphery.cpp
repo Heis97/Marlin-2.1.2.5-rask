@@ -74,6 +74,9 @@ volatile float debug_vel3 = 0.0f;
 bool pfled_state[10]{false,false,false,false,false,false,false,false,false,false};
 bool pfled_state_cur[10]{false,false,false,false,false,false,false,false,false,false};
 //==================== ПЕЛЬТЬЕ через IBT-2 (блок 1) ====================
+// РАСК: блока Пельтье нет, а PA9 (PELT_FAN_PIN) — STEP 9-го мотора. Код оставлен, включается PELTIER_BLOCK.
+//#define PELTIER_BLOCK
+#ifdef PELTIER_BLOCK
 #define PELT_HEAT_PIN      PB6     // SERVO -> IBT-2 RPWM (нагрев)
 #define PELT_COOL_PIN      PB7     // PROBE -> IBT-2 LPWM (охлаждение)
 #define PELT_FAN_PIN       PA9   // PS-ON -> IN модуля реле кулера
@@ -150,22 +153,19 @@ static void pelt_manage(float t, float target, float dt)
 
     pelt_write(ui);
 }
+#endif // PELTIER_BLOCK
 void StringPeriphery::init()
 {
-    pinMode(RELAY_0_PIN,OUTPUT);
-    pinMode(RELAY_1_PIN,OUTPUT);
-    pinMode(RELAY_2_PIN,OUTPUT);
-    pinMode(RELAY_3_PIN,OUTPUT);
-    pinMode(RELAY_4_PIN,OUTPUT);
-    pinMode(RELAY_5_PIN,OUTPUT);
+    // РАСК: RELAY_1/RELAY_3 сняты с HE1/HE3 (там тормоза) — пины -1 не трогаем
+    if(PIN_OK(RELAY_0_PIN)) { pinMode(RELAY_0_PIN,OUTPUT); WRITE(RELAY_0_PIN,0); }
+    if(PIN_OK(RELAY_1_PIN)) { pinMode(RELAY_1_PIN,OUTPUT); WRITE(RELAY_1_PIN,0); }
+    if(PIN_OK(RELAY_2_PIN)) { pinMode(RELAY_2_PIN,OUTPUT); WRITE(RELAY_2_PIN,0); }
+    if(PIN_OK(RELAY_3_PIN)) { pinMode(RELAY_3_PIN,OUTPUT); WRITE(RELAY_3_PIN,0); }
+    if(PIN_OK(RELAY_4_PIN)) pinMode(RELAY_4_PIN,OUTPUT);
+    if(PIN_OK(RELAY_5_PIN)) pinMode(RELAY_5_PIN,OUTPUT);
 
     pinMode(FAN2_PIN,OUTPUT);
     pinMode(FAN1_PIN,OUTPUT);
-
-    WRITE(RELAY_0_PIN,0);
-    WRITE(RELAY_1_PIN,0);
-    WRITE(RELAY_2_PIN,0);
-    WRITE(RELAY_3_PIN,0);   
 
     #if NUM_BOARD == 1
     WRITE(FAN1_PIN,1);
@@ -180,7 +180,9 @@ void StringPeriphery::init()
     //max_test1.begin(MAX31865_2WIRE,1000,4300,0);
     #endif
     DELAY_US(100000);
+   #ifdef PELTIER_BLOCK
    pelt_init();
+   #endif
     string_ethernet_begin_3();
 };
 
@@ -932,6 +934,7 @@ void StringPeriphery::idle()
     }
 
 
+    #ifdef PELTIER_BLOCK
     {
         static unsigned long pelt_time_mcs = 0;
         if (cur_time_mc - pelt_time_mcs > 100000UL)          // 10 раз в секунду
@@ -953,6 +956,7 @@ void StringPeriphery::idle()
            // pelt_manage(pelt_t, 5.0f, 0.1f); 
         }
     }
+    #endif // PELTIER_BLOCK
     #if NUM_BOARD == 2
     if(dt_temp>period_manage_mcs  )
     {        
@@ -1332,10 +1336,10 @@ void StringPeriphery::set_reley_i(int v, int i)
     int v_set = v;
     switch(i)
     {
-        case 0: {WRITE(RELAY_0_PIN,v_set);break;};
-        case 1: {WRITE(RELAY_1_PIN,v_set);break;};
-        case 2: {WRITE(RELAY_2_PIN,v_set);break;};
-        case 3: {WRITE(RELAY_3_PIN,v_set);break;};
+        case 0: {if(PIN_OK(RELAY_0_PIN)) WRITE(RELAY_0_PIN,v_set);break;};
+        case 1: {if(PIN_OK(RELAY_1_PIN)) WRITE(RELAY_1_PIN,v_set);break;};
+        case 2: {if(PIN_OK(RELAY_2_PIN)) WRITE(RELAY_2_PIN,v_set);break;};
+        case 3: {if(PIN_OK(RELAY_3_PIN)) WRITE(RELAY_3_PIN,v_set);break;};
     }
 
     reley_1 = v;
@@ -1349,7 +1353,7 @@ void StringPeriphery::set_reley_2(int v)
     if(v==0) v_set = 1;
     else v_set = 0;
     //#endif
-    WRITE(RELAY_1_PIN,v_set);
+    if(PIN_OK(RELAY_1_PIN)) WRITE(RELAY_1_PIN,v_set);   // РАСК: PA3 — тормоз, реле снято
     reley_2 = v;
 
    // Serial.print("rel 2 ");
@@ -1422,6 +1426,19 @@ uint8_t release_counter[5] = {0,0,0,0,0};
 float integr_part = 0;
 int cur_send = 0;
 int speed_string_count = 0;
+// РАСК: строки флагов по моторам для телеметрии
+template<typename T> static String digits9(const T *a)
+{
+    String r = "";
+    for(int i=0; i<AXIS_NUM; i++) r += (a[i] ? '1' : '0');
+    return r;
+}
+extern volatile bool _homed[AXIS_NUM];
+static String homed9()  { String r = ""; for(int i=0; i<AXIS_NUM; i++) r += (_homed[i] ? '1' : '0'); return r; }
+static String homing9() { String r = ""; for(int i=0; i<AXIS_NUM; i++) r += (motors._homing_need[i] ? '1' : '0'); return r; }
+static String moving9() { String r = ""; for(int i=0; i<AXIS_NUM; i++) r += ((motors._steps[i]!=0 || motors._brake_hold[i]) ? '1' : '0'); return r; }
+static String brakes4() { String r = ""; for(int i=0; i<BRAKE_NUM; i++) r += (motors._brake_released[i] ? '1' : '0'); return r; }
+
 String StringPeriphery::state_cur()
 {
     //long steps = (long)motors.readSteps()[0];
@@ -1443,7 +1460,7 @@ String StringPeriphery::state_cur()
     int homing_delta_done =(int)(motors._homing_need[0]||motors._homing_need[1]||motors._homing_need[2]);
     int move_steppers = 0;
     int move_kinem = 0;
-    if(motors._steps[0]!=0 ||motors._steps[1]!=0 ||motors._steps[2]!=0 || motors._steps[3]!=0 ||motors._steps[4]!=0 ||motors._steps[5]!=0 ||motors._steps[6]!=0 ||motors._steps[7]!=0) move_steppers = 1;
+    for(int i=0; i<AXIS_NUM; i++) if(motors._steps[i]!=0 || motors._brake_hold[i]) move_steppers = 1;   // РАСК: 9 моторов
     if(motors._steps[0]!=0 ||motors._steps[1]!=0 ||motors._steps[motors.ring_z_axis]!=0 || motors._steps[motors.ring_e_axis]!=0) move_kinem = 1;
 
 
@@ -1468,13 +1485,24 @@ String StringPeriphery::state_cur()
         state +=          
         String((int)motors.delta_calibr)+delim+//4     //5
         String(motors.laser_shown(0))+String(motors.laser_shown(1))+String(motors._syr_end_val[0])+String(motors._syr_end_val[1])+String(motors._syr_end_val[2])+delim+//5           //6           String(motors.ring_buf_en)+delim+//5           //6
-        String(motors._endstop_val[0])+String(motors._endstop_val[1])+String(motors._endstop_val[2])+String(motors._endstop_val[3])+String(motors._endstop_val[4])+String(motors._endstop_val[5])+String(motors._endstop_val[6])+String(motors._endstop_val[7])+String(motors._endstop_val[7])+delim+//6            //7
+        digits9(motors._endstop_val)+delim+//6            //7   РАСК: 9 моторов (концевик со стороны базирования)
         String((int)(thermalManager.temp_hotend[0].celsius*100))+delim+       //7            //8
         String(motors.control_counter)+delim+      //8            //9
         String(motors.delta_tcp_serach_x)+String(motors.delta_tcp_serach_y)+String(motors.delta_tcp_serach_z)+delim+                           //9            //10
         String(motors._tool_recognise_val[0])+String(motors._tool_recognise_val[1])+String(motors._tool_recognise_val[2])+String(motors._tool_recognise_val[3])+ String(motors._tool_recognise_val[4])+String(motors._tool_recognise_val[5])+String(motors._tool_recognise_val[6])+String(motors._tool_recognise_val[7])+delim+                           //10  
         String(motors.software_endstop_en[0])+String(motors.software_endstop_en[1])+String(motors.software_endstop_en[2])+String(motors.software_endstop_en[3])+ String(motors.software_endstop_en[4])+String(motors.software_endstop_en[5])+String(motors.software_endstop_en[6])+String(motors.software_endstop_en[7])+delim+//10       //11
-        String((int)motors.ring_z_axis)+String((int)motors.ring_e_axis)+String(motors.home_seq_stage)+delim;//13 Fabion: активные Z,E и стадия базирования
+        String((int)motors.ring_z_axis)+String((int)motors.ring_e_axis)+String(motors.home_seq_stage)+delim+//13 Fabion: активные Z,E и стадия базирования
+        // РАСК (поля 14..23; поле 0 — "st1"), по 9 цифр — моторы 0..8:
+        digits9(motors._end_min_val)+delim+      //14 концевик MIN (низ лифта), 1 — сработал
+        digits9(motors._end_max_val)+delim+      //15 концевик MAX (верх лифта)
+        digits9(motors._end_home_val)+delim+     //16 единственный концевик (аутригеры, X)
+        digits9(motors.limit_hit)+delim+         //17 ось остановлена концевиком
+        homed9()+delim+                          //18 база найдена
+        homing9()+delim+                         //19 идёт базирование
+        brakes4()+delim+                         //20 тормоза 1..4: 1 — отпущен
+        String(motors.brake_auto)+String(motors.brake_release_level)+String(motors.group_stop_on_limit)+delim+ //21 режим тормозов, уровень, стоп группы
+        digits9(motors.brake_refused)+delim+     //22 движение отклонено: тормоз зажат (ручной режим)
+        moving9()+delim;                         //23 мотор движется (или ждёт тормоз)
     }
     else if(cur_send==1)
     {
@@ -1486,7 +1514,8 @@ String StringPeriphery::state_cur()
         String(motors._pos[4])+delim+//7       //8
         String(motors._pos[5])+delim+//8       //9
         String(motors._pos[6])+delim+//9       //10
-        String(motors._pos[7])+delim;//10      //11
+        String(motors._pos[7])+delim+//10      //11
+        String(motors._pos[8])+delim;//11      //12  РАСК: 9-й мотор (X)
         //String(motors.control_counter)+delim;//10      //11
     }
     else if(cur_send==2)

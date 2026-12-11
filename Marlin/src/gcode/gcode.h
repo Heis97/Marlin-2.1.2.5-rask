@@ -1105,6 +1105,8 @@ private:
   static void M587();
   static void M588();
   static void M589();
+  static void M592();   // РАСК: тормоза лифтов
+  static void M594();   // РАСК: групповое управление
   #if HAS_ZV_SHAPING
     static void M593();
     static void M593_report(const bool forReplay=true);

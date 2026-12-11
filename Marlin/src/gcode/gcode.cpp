@@ -929,6 +929,8 @@ void GcodeSuite::process_parsed_command(bool no_ok) {
       case 587: M587(); break; 
       case 588: M588(); break; 
       case 589: M589(); break; 
+      case 592: M592(); break;   // РАСК: тормоза лифтов
+      case 594: M594(); break;   // РАСК: групповое управление моторами
 
 
       
