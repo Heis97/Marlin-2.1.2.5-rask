@@ -109,7 +109,7 @@
 // Тормоза лифтов: выходы HE0..HE3 (Octopus Pro v1.1: HE0 = PA0, MOTOR3 EN = PA2)
 #define BRAKE1_PIN                         PA0   // HE0 — тормоз лифта 1 (мотор 0)
 #define BRAKE2_PIN                         PA3   // HE1 — тормоз лифта 2 (мотор 1)
-#define BRAKE3_PIN                         PB10  // HE2 — тормоз лифта 3 (мотор 2)
+#define BRAKE3_PIN                         PB0  // HE2 — тормоз лифта 3 (мотор 2)
 #define BRAKE4_PIN                         PB11  // HE3 — тормоз лифта 4 (мотор 3)
 
 // Датчики головок прежней машины — на Fabion не используются
