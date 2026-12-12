@@ -931,6 +931,7 @@ void GcodeSuite::process_parsed_command(bool no_ok) {
       case 589: M589(); break; 
       case 592: M592(); break;   // РАСК: тормоза лифтов
       case 594: M594(); break;   // РАСК: групповое управление моторами
+      case 595: M595(); break;   // РАСК: толчковый режим
 
 
       

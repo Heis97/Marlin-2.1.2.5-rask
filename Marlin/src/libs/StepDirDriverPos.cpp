@@ -781,6 +781,8 @@ long int StepDirDriverPos::dist_to_steps(float dist, byte num)
 
 void StepDirDriverPos::home_axis(byte num)
 {
+  if(num >= AXIS_NUM) return;
+  if(!(end_enable_mask & (1u << num))) return;   // РАСК: концевики выключены (M592 E) — базироваться не по чему
   // повторный запуск во время базирования не должен затереть сохранённый флаг мягких концевиков
   if(!_homing_need[num] && !_homing_syr[num]) software_endstop_en_prev[num] = software_endstop_en[num];
   _homing_syr[num] = false;
@@ -935,6 +937,15 @@ void StepDirDriverPos::home_handler(byte _num)
     }
   }
 
+  // РАСК: концевики выключили во время базирования — база не найдётся, остановить
+  if(_homing_need[_num] && !(end_enable_mask & (1u << _num)))
+  {
+    _homing_need[_num] = false;
+    software_endstop_en[_num] = software_endstop_en_prev[_num];
+    step(0L,_num);
+    return;
+  }
+
   if(_homing_need[_num])
   {
     if(home_hit)
@@ -996,6 +1007,8 @@ void StepDirDriverPos::read_endstops(byte num)
   if(!raw_pos) on_p[num] = false; else if(!on_p[num]) { on_p[num] = true; since_p[num] = now; }
   _hit_neg[num] = on_n[num] && (uint32_t)(now - since_n[num]) >= db;
   _hit_pos[num] = on_p[num] && (uint32_t)(now - since_p[num]) >= db;
+  // РАСК: концевики мотора выключены (M592 E) — не останавливают (показания для экрана остаются)
+  if(!(end_enable_mask & (1u << num))) { _hit_neg[num] = false; _hit_pos[num] = false; }
 }
 
 bool StepDirDriverPos::end_hit_dir(byte num, int dir)
@@ -1146,6 +1159,63 @@ void StepDirDriverPos::group_acs(uint16_t mask, float acs)
 {
   for(byte i = 0; i < AXIS_NUM; i++)
     if(mask & (1u << i)) setAcs(acs, i);
+}
+
+//---------------------------- РАСК: толчковый режим -----------------------------------
+// Ход «до бесконечности»: ограничивают концевики, мягкие пределы и сторожевой таймер.
+#define JOG_STEPS 1000000000L
+
+void StepDirDriverPos::jog(uint16_t mask, int dir, bool start_cmd)
+{
+  dir = dir >= 0 ? 1 : -1;
+  jog_last_ms = millis();
+  // Повтор (без S) только продлевает сторожевой таймер и никогда не трогает с места:
+  // мотор, остановленный концевиком / остановкой группы / M589 S, ждёт нового нажатия кнопки.
+  if(!start_cmd) return;
+  uint16_t start = 0;
+  for(byte i = 0; i < AXIS_NUM; i++)
+  {
+    const uint16_t bit = (uint16_t)(1u << i);
+    if(!(mask & bit)) continue;
+    const bool running = (jog_mask & bit) && jog_dir[i] == dir && (_steps[i] != 0 || _brake_hold[i]);
+    if(!running) start |= bit;
+  }
+  if(!start) return;
+
+  _group_starting = true;                     // все новые моторы трогаются вместе (как M594)
+  for(byte i = 0; i < AXIS_NUM; i++)
+  {
+    const uint16_t bit = (uint16_t)(1u << i);
+    if(!(start & bit)) continue;
+    step((long)dir * JOG_STEPS, i);
+    if(_steps[i] != 0) { jog_mask |= bit; jog_dir[i] = (int8_t)dir; }
+    else               { jog_mask &= (uint16_t)~bit; }
+  }
+  _group_starting = false;
+  group_finish_start(*this, start);
+  group_mask = jog_mask;                      // для M592 G1: концевик одного — стоп всех
+}
+
+void StepDirDriverPos::jog_stop(uint16_t mask)
+{
+  for(byte i = 0; i < AXIS_NUM; i++)
+    if((mask & (1u << i)) && (jog_mask & (1u << i))) step(0L, i);
+  jog_mask &= (uint16_t)~mask;
+  group_hold_mask &= (uint16_t)~mask;
+  group_mask &= (uint16_t)~mask;
+}
+
+void StepDirDriverPos::jog_handler()
+{
+  if(!jog_mask) return;
+  // сторожевой таймер: интерфейс перестал повторять команду (кнопку отпустили, связь пропала)
+  if((uint32_t)(millis() - jog_last_ms) > (uint32_t)jog_timeout_ms) { jog_stop(jog_mask); return; }
+  // мотор остановился сам (концевик, M589 S, M587 S0) — снять с толчка
+  for(byte i = 0; i < AXIS_NUM; i++)
+  {
+    const uint16_t bit = (uint16_t)(1u << i);
+    if((jog_mask & bit) && _steps[i] == 0 && !_brake_hold[i]) jog_mask &= (uint16_t)~bit;
+  }
 }
 
 void StepDirDriverPos::group_handler()
@@ -1318,6 +1388,7 @@ void StepDirDriverPos::idle()
   // РАСК: тормоза лифтов и общий старт групп
   brake_handler();
   group_handler();
+  jog_handler();
 
   #ifdef KINEMATIK
   // E1..E3 (моторы 3, 5, 7): мотор поршня отключается после простоя

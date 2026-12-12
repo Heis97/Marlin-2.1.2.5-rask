@@ -9,6 +9,8 @@
 //  M592 T<мс>         пауза после остановки до зажатия тормоза
 //  M592 B<мс>         антидребезг концевиков
 //  M592 G<0|1>        1 — концевик одного мотора группы (M594) останавливает всю группу
+//  M592 E<маска>      у каких моторов концевики работают (бит n — мотор n; 511 — у всех, 0 — ни у кого).
+//                     Мотор с выключенными концевиками ездит без упоров, базирование для него запрещено.
 //  M592 Q             зажать все тормоза сейчас
 #include "../../../inc/MarlinConfig.h"
 #include "../../gcode.h"
@@ -22,6 +24,7 @@ void GcodeSuite::M592() {
     if (parser.seen('T')) motors.brake_off_delay_ms = constrain(parser.intval('T'), 0, 60000);
     if (parser.seen('B')) motors.end_debounce_ms    = constrain(parser.intval('B'), 0, 1000);
     if (parser.seen('G')) motors.group_stop_on_limit = parser.intval('G') ? 1 : 0;
+    if (parser.seen('E')) motors.end_enable_mask = (uint16_t)(parser.longval('E') & ((1L << AXIS_NUM) - 1));
 
     if (parser.seen('I'))
     {

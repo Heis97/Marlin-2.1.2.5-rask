@@ -69,24 +69,24 @@
 #define M8_ENABLE_PIN                      -1
 
 // Концевики (разъёмы 3 pin: 1 sign, 2 +5V, 3 GND). Концевики ОПТИЧЕСКИЕ, питание 5 В, на сигнале до 5 В.
-// На STM32H723 (DS13313, табл. 7) PA4, PA5, PA7, PE7, PE8, PE9 — TT (только 3,3 В), поэтому концевики
-// с этих пинов перенесены на 5-вольтовые (FT): PA6 на EXP2 и разъёмы STOP0..STOP3 (PG6, PG9, PG10, PG11).
-// На STOP0..STOP3 снять перемычки DIAG (иначе туда подключён выход DIAG драйвера TMC).
-// EXP2
-#define END_X_PIN                          PC15  // EXP2 (FT)
-#define END_LIFT_TOP1_PIN                  PA6   // EXP2 (FT)   было PA7 (TT)
-#define END_LIFT_TOP2_PIN                  PB2   // EXP2 (FT)
-#define END_LIFT_TOP3_PIN                  PG6   // STOP0 (FT)  было PA4 (TT)
-#define END_LIFT_TOP4_PIN                  PB1   // EXP2 (FT)
-// EXP1
-#define END_LIFT_BOT1_PIN                  PE15  // EXP1 (FT)
-#define END_LIFT_BOT2_PIN                  PE14  // EXP1 (FT)
-#define END_LIFT_BOT3_PIN                  PE13  // EXP1 (FT)
-#define END_LIFT_BOT4_PIN                  PE12  // EXP1 (FT)
-#define END_OUTRIG1_PIN                    PE10  // EXP1 (FT)
-#define END_OUTRIG2_PIN                    PG9   // STOP1 (FT)  было PE9 (TT)
-#define END_OUTRIG3_PIN                    PG10  // STOP2 (FT)  было PE7 (TT)
-#define END_OUTRIG4_PIN                    PG11  // STOP3 (FT)  было PE8 (TT)
+// Все пины ниже 5-вольтовые (FT по DS13313). Пины PA4, PA5, PA7, PE7, PE8, PE9 — только 3,3 В (TT), не использовать.
+//
+// Разъёмы STOP Octopus:  STOP0..STOP3 — аутригеры 1..4,  STOP4..STOP7 — верх лифтов 1..4
+#define END_OUTRIG1_PIN                    PG6   // STOP0
+#define END_OUTRIG2_PIN                    PG9   // STOP1
+#define END_OUTRIG3_PIN                    PG10  // STOP2
+#define END_OUTRIG4_PIN                    PG11  // STOP3
+#define END_LIFT_TOP1_PIN                  PG12  // STOP4
+#define END_LIFT_TOP2_PIN                  PG13  // STOP5
+#define END_LIFT_TOP3_PIN                  PG14  // STOP6
+#define END_LIFT_TOP4_PIN                  PG15  // STOP7
+// EXP1: низ лифтов 1..4
+#define END_LIFT_BOT1_PIN                  PE15  // EXP1
+#define END_LIFT_BOT2_PIN                  PE14  // EXP1
+#define END_LIFT_BOT3_PIN                  PE13  // EXP1
+#define END_LIFT_BOT4_PIN                  PE12  // EXP1
+// EXP2: ось X
+#define END_X_PIN                          PC15  // EXP2
 // Внутренняя подтяжка входов концевиков. Оптические концевики сами выдают 0/5 В, а при напряжении на входе
 // выше VDD+0,3 В подтяжки должны быть выключены (DS13313, сноска к табл. «I/O static characteristics»).
 // 1 — включить подтяжку (только для концевиков с открытым коллектором / механических).

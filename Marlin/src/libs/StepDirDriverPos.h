@@ -94,6 +94,14 @@ class StepDirDriverPos {
     void  group_vel(uint16_t mask, float vel);
     void  group_acs(uint16_t mask, float acs);
     void  group_handler();
+    // Толчковый режим (M595): мотор едет, пока приходят повторы команды; без повторов jog_timeout_ms — стоп
+    void  jog(uint16_t mask, int dir, bool start);   // start=false — только продлить таймер
+    void  jog_stop(uint16_t mask);
+    void  jog_handler();
+    volatile uint16_t jog_mask = 0;           // моторы в толчковом режиме
+    volatile int8_t   jog_dir[AXIS_NUM]{};    // направление толчка: +1 / -1
+    volatile uint32_t jog_last_ms = 0;        // время последнего повтора M595
+    volatile int jog_timeout_ms = 400;        // M595 W<мс>
 
     volatile int  _end_min_val[AXIS_NUM]{};   // состояние концевиков (1 — сработал, после инверсии E, без антидребезга) — для экрана
     volatile int  _end_max_val[AXIS_NUM]{};
@@ -103,6 +111,9 @@ class StepDirDriverPos {
     volatile int  limit_hit[AXIS_NUM]{};      // ось остановлена концевиком (сбрасывается при новом движении)
     int   end_swap[AXIS_NUM]{};               // M587 I<n> G1 — поменять местами MIN и MAX
     volatile int end_debounce_ms = 20;        // M592 B<мс>
+    // M592 E<маска> — у каких моторов концевики останавливают движение (бит n — мотор n, по умолчанию все).
+    // У мотора с выключенными концевиками нет упоров, и базирование запрещено. Индикаторы концевиков работают.
+    volatile uint16_t end_enable_mask = (uint16_t)((1u << AXIS_NUM) - 1);
 
     int   brake_pins[BRAKE_NUM]{};
     int   brake_axis[BRAKE_NUM]{0, 1, 2, 3};  // M592 I<тормоз> X<мотор>

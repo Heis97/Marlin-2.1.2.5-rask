@@ -1437,6 +1437,7 @@ extern volatile bool _homed[AXIS_NUM];
 static String homed9()  { String r = ""; for(int i=0; i<AXIS_NUM; i++) r += (_homed[i] ? '1' : '0'); return r; }
 static String homing9() { String r = ""; for(int i=0; i<AXIS_NUM; i++) r += (motors._homing_need[i] ? '1' : '0'); return r; }
 static String moving9() { String r = ""; for(int i=0; i<AXIS_NUM; i++) r += ((motors._steps[i]!=0 || motors._brake_hold[i]) ? '1' : '0'); return r; }
+static String endsen9() { String r = ""; for(int i=0; i<AXIS_NUM; i++) r += ((motors.end_enable_mask >> i) & 1 ? '1' : '0'); return r; }
 static String brakes4() { String r = ""; for(int i=0; i<BRAKE_NUM; i++) r += (motors._brake_released[i] ? '1' : '0'); return r; }
 
 String StringPeriphery::state_cur()
@@ -1492,7 +1493,7 @@ String StringPeriphery::state_cur()
         String(motors._tool_recognise_val[0])+String(motors._tool_recognise_val[1])+String(motors._tool_recognise_val[2])+String(motors._tool_recognise_val[3])+ String(motors._tool_recognise_val[4])+String(motors._tool_recognise_val[5])+String(motors._tool_recognise_val[6])+String(motors._tool_recognise_val[7])+delim+                           //10  
         String(motors.software_endstop_en[0])+String(motors.software_endstop_en[1])+String(motors.software_endstop_en[2])+String(motors.software_endstop_en[3])+ String(motors.software_endstop_en[4])+String(motors.software_endstop_en[5])+String(motors.software_endstop_en[6])+String(motors.software_endstop_en[7])+delim+//10       //11
         String((int)motors.ring_z_axis)+String((int)motors.ring_e_axis)+String(motors.home_seq_stage)+delim+//13 Fabion: активные Z,E и стадия базирования
-        // РАСК (поля 14..23; поле 0 — "st1"), по 9 цифр — моторы 0..8:
+        // РАСК (поля 14..24; поле 0 — "st1"), по 9 цифр — моторы 0..8:
         digits9(motors._end_min_val)+delim+      //14 концевик MIN (низ лифта), 1 — сработал
         digits9(motors._end_max_val)+delim+      //15 концевик MAX (верх лифта)
         digits9(motors._end_home_val)+delim+     //16 единственный концевик (аутригеры, X)
@@ -1502,7 +1503,8 @@ String StringPeriphery::state_cur()
         brakes4()+delim+                         //20 тормоза 1..4: 1 — отпущен
         String(motors.brake_auto)+String(motors.brake_release_level)+String(motors.group_stop_on_limit)+delim+ //21 режим тормозов, уровень, стоп группы
         digits9(motors.brake_refused)+delim+     //22 движение отклонено: тормоз зажат (ручной режим)
-        moving9()+delim;                         //23 мотор движется (или ждёт тормоз)
+        moving9()+delim+                         //23 мотор движется (или ждёт тормоз)
+        endsen9()+delim;                         //24 концевики мотора включены (M592 E)
     }
     else if(cur_send==1)
     {
